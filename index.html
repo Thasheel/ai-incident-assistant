@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Incident Assistant</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono&family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#0f1b2d; --panel:#172640; --line:#2b3f63; --text:#e6edf7; --muted:#9db0cc; --blue:#5aa9ff; --sev:#2b3f63; }
+  * { box-sizing:border-box; }
+  body {
+    margin:0; min-height:100vh; color:var(--text); font:16px/1.5 "IBM Plex Sans",system-ui,sans-serif;
+    background:
+      linear-gradient(rgba(90,169,255,.07) 1px, transparent 1px) 0 0/32px 32px,
+      linear-gradient(90deg, rgba(90,169,255,.07) 1px, transparent 1px) 0 0/32px 32px,
+      var(--bg);
+    animation:grid 20s linear infinite;
+  }
+  header { border-bottom:1px solid var(--line); padding:16px 24px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; }
+  header h1 { margin:0; font-size:20px; }
+  header h1::before { content:""; display:inline-block; width:10px; height:10px; margin-right:10px; border-radius:50%; background:#4fd1a1; animation:pulse 2s infinite; }
+  header span, .muted { color:var(--muted); }
+  main { max-width:1100px; margin:0 auto; padding:24px; display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:20px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:20px; min-width:0; animation:rise .6s ease both; transition:border-color .3s, box-shadow .3s; }
+  section:nth-child(2) { animation-delay:.15s; }
+  section:focus-within { border-color:var(--blue); box-shadow:0 0 24px rgba(90,169,255,.25); }
+  #report { border-top:6px solid var(--sev); }
+  h2 { font-size:17px; margin:0 0 12px; }
+  textarea, pre { width:100%; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:12px; font:13px/1.6 "IBM Plex Mono",Consolas,monospace; }
+  textarea { height:260px; resize:vertical; }
+  pre { white-space:pre-wrap; word-break:break-word; margin:4px 0 12px; }
+  button { font:inherit; border-radius:6px; padding:8px 16px; cursor:pointer; border:1px solid var(--line); background:transparent; color:var(--text); transition:transform .15s, filter .15s; }
+  button:hover { transform:translateY(-2px); filter:brightness(1.15); }
+  button.primary { background:var(--blue); border-color:var(--blue); color:#07111f; font-weight:600; }
+  button:focus-visible, textarea:focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
+  button:disabled { opacity:.6; cursor:wait; }
+  .actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+  #severity { font-size:26px; font-weight:600; margin:0 0 8px; }
+  #details:not([hidden]) { animation:rise .5s ease both; }
+  main:has(#analyze:disabled) #report { background:linear-gradient(110deg, var(--panel) 35%, #24406a 50%, var(--panel) 65%) 0 0/200% 100%; animation:scan 1.2s linear infinite; }
+  @keyframes grid { to { background-position:32px 32px, 32px 32px, 0 0; } }
+  @keyframes pulse { 0% { box-shadow:0 0 0 0 rgba(79,209,161,.7); } 100% { box-shadow:0 0 0 12px rgba(79,209,161,0); } }
+  @keyframes rise { from { opacity:0; transform:translateY(16px); } }
+  @keyframes scan { to { background-position:-200% 0; } }
+  @media (prefers-reduced-motion:reduce) { *, *::before { animation:none !important; transition:none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>AI Incident Assistant</h1>
+  <span>Passwords, tokens and API keys in common formats are masked before analysis</span>
+</header>
+<main>
+  <section>
+    <h2><label for="log">Error log</label></h2>
+    <textarea id="log" placeholder="Paste your error log here"></textarea>
+    <div class="actions">
+      <button class="primary" id="analyze">Analyze log</button>
+      <button id="sample">Load sample log</button>
+    </div>
+  </section>
+  <section id="report" aria-live="polite">
+    <h2>Incident report</h2>
+    <p id="status" class="muted">Paste a log and select Analyze log.</p>
+    <div id="details" hidden>
+      <p id="severity"></p>
+      <p id="cause"></p>
+      <strong>Commands to check</strong>
+      <pre id="commands"></pre>
+      <strong>Masked log</strong>
+      <pre id="masked"></pre>
+      <button id="copy">Copy commands</button>
+    </div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const colors = { High:"#ff6b6b", Medium:"#ffc24b", Low:"#4fd1a1", Unknown:"#9db0cc" };
+
+$("sample").onclick = () => {
+  $("log").value = "ERROR: connection refused while connecting to upstream\nDB_PASSWORD=abc123";
+};
+
+$("analyze").onclick = async () => {
+  const log = $("log").value.trim();
+  $("details").hidden = true;
+  $("report").style.removeProperty("--sev");
+  if (!log) { $("status").textContent = "The log box is empty. Paste a log first."; return; }
+  $("analyze").disabled = true;
+  $("status").textContent = "Analyzing...";
+  try {
+    const res = await fetch("/analyze", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ log })
+    });
+    if (!res.ok) throw new Error("Server returned " + res.status);
+    const data = await res.json();
+    const a = data.analysis;
+    const color = colors[a.severity] || colors.Unknown;
+    $("report").style.setProperty("--sev", color);
+    $("severity").style.color = color;
+    $("severity").textContent = a.severity + " severity";
+    $("cause").textContent = a.cause;
+    $("commands").textContent = a.commands.join("\n") || "No commands suggested.";
+    $("masked").textContent = data.masked_log;
+    $("status").textContent = data.mode === "mock" ? "Demo mode: results come from sample rules, not AI yet." : "";
+    $("details").hidden = false;
+  } catch (err) {
+    $("status").textContent = "Analysis failed (" + err.message + "). Check that uvicorn is running.";
+  } finally {
+    $("analyze").disabled = false;
+  }
+};
+
+$("copy").onclick = async () => {
+  await navigator.clipboard.writeText($("commands").textContent);
+  $("copy").textContent = "Commands copied";
+  setTimeout(() => $("copy").textContent = "Copy commands", 1500);
+};
+</script>
+</body>
+</html>
