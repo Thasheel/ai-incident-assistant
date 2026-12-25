@@ -25,6 +25,7 @@
   section:nth-child(2) { animation-delay:.15s; }
   section:focus-within { border-color:var(--blue); box-shadow:0 0 24px rgba(90,169,255,.25); }
   #report { border-top:6px solid var(--sev); }
+  .wide { grid-column:1/-1; }
   h2 { font-size:17px; margin:0 0 12px; }
   textarea, pre { width:100%; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:12px; font:13px/1.6 "IBM Plex Mono",Consolas,monospace; }
   textarea { height:260px; resize:vertical; }
@@ -72,10 +73,26 @@
       <button id="copy">Copy commands</button>
     </div>
   </section>
+  <section class="wide">
+    <h2>Recent incidents (times in UTC)</h2>
+    <pre id="history">No incidents yet.</pre>
+  </section>
 </main>
 <script>
 const $ = id => document.getElementById(id);
 const colors = { High:"#ff6b6b", Medium:"#ffc24b", Low:"#4fd1a1", Unknown:"#9db0cc" };
+
+async function loadHistory() {
+  try {
+    const res = await fetch("/history");
+    if (!res.ok) throw new Error();
+    const rows = await res.json();
+    if (rows.length) $("history").textContent = rows.map(r =>
+      `${r.created}  ${r.severity}  ${r.log.split("\n")[0]}`).join("\n");
+  } catch {
+    $("history").textContent = "History could not be loaded.";
+  }
+}
 
 $("sample").onclick = () => {
   $("log").value = "ERROR: connection refused while connecting to upstream\nDB_PASSWORD=abc123";
@@ -106,6 +123,7 @@ $("analyze").onclick = async () => {
     $("masked").textContent = data.masked_log;
     $("status").textContent = data.mode === "mock" ? "Demo mode: results come from sample rules, not AI yet." : "";
     $("details").hidden = false;
+    loadHistory();
   } catch (err) {
     $("status").textContent = "Analysis failed (" + err.message + "). Check that uvicorn is running.";
   } finally {
@@ -118,6 +136,8 @@ $("copy").onclick = async () => {
   $("copy").textContent = "Commands copied";
   setTimeout(() => $("copy").textContent = "Copy commands", 1500);
 };
+
+loadHistory();
 </script>
 </body>
 </html>
